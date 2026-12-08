@@ -29,7 +29,6 @@ const els = {
   frogSpring: $("frog-spring"),
   frogDance: $("frog-dance"),
   frogStack: $("frog-stack"),
-  danceVideo: $("dance-video"),
   stage: document.querySelector(".stage"),
   stageMotionLabel: $("stage-motion-label"),
   ripple: $("beat-ripple"),
@@ -64,7 +63,6 @@ const state = {
   beatCount: 0,
   lastBeatAt: 0,
   lastPhase: 0,
-  lastVideoSyncAt: 0,
   poseTimer: null,
   detectedBeats: [],
   pointerX: 0,
@@ -73,9 +71,6 @@ const state = {
   volume: 0.72,
   previousVolume: 0.72,
   objectUrl: null,
-  danceVideoActive: false,
-  danceVideoEnabled: false,
-  danceVideoFailed: false,
 };
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -130,10 +125,6 @@ function updateMotionLabel() {
     els.stageMotionLabel.textContent = "发呆模式 · 缓慢呼吸";
     return;
   }
-  if (state.danceVideoActive) {
-    els.stageMotionLabel.textContent = `原作舞步 · ${Math.round(state.bpm)} BPM`;
-    return;
-  }
   const current = motionLabels[state.motion] || "跟随节拍";
   els.stageMotionLabel.textContent = `${current} · ${Math.round(state.bpm)} BPM`;
 }
@@ -164,7 +155,6 @@ function updateProgress() {
   els.seek.value = Math.min(state.audio.currentTime || 0, duration || 100);
   els.elapsed.textContent = formatTime(state.audio.currentTime || 0);
   setRangeProgress(els.seek);
-  syncDanceVideoClock();
 }
 
 function clearPoseTimer() {
@@ -182,69 +172,6 @@ function setFrogPose(pose, side = "left") {
   els.frogStack.dataset.side = side;
 }
 
-function danceVideoRate() {
-  return Math.max(0.65, Math.min(1.6, state.bpm / 120));
-}
-
-function syncDanceVideoClock(force = false) {
-  const video = els.danceVideo;
-  if (!state.danceVideoActive || state.danceVideoFailed || video.readyState < 2) {
-    return;
-  }
-  const now = performance.now();
-  if (!force && now - state.lastVideoSyncAt < 1200) {
-    return;
-  }
-  state.lastVideoSyncAt = now;
-  const duration = Number.isFinite(video.duration) ? video.duration : 10;
-  if (!duration) {
-    return;
-  }
-  video.playbackRate = danceVideoRate();
-  const target = ((state.audio.currentTime || 0) * video.playbackRate) % duration;
-  const rawDifference = Math.abs(video.currentTime - target);
-  const difference = Math.min(rawDifference, Math.abs(duration - rawDifference));
-  if ((force && difference > 0.22) || (!video.paused && difference > 1.1)) {
-    try {
-      video.currentTime = target;
-    } catch {
-      // Metadata may still be settling after a source change.
-    }
-  }
-}
-
-function setDanceVideoActive(active, shouldPlay = false) {
-  const requested = active && !state.danceVideoFailed && state.characterMode === "dance";
-  state.danceVideoEnabled = requested;
-  const ready = requested && els.danceVideo.readyState >= 2;
-  state.danceVideoActive = ready;
-  els.frogStack.classList.toggle("is-video-active", ready);
-
-  if (!requested) {
-    els.danceVideo.pause();
-    setFrogPose("idle");
-    updateMotionLabel();
-    return;
-  }
-
-  if (!ready) {
-    // Keep the static character visible while the MP4 buffers.
-    setFrogPose("idle");
-    updateMotionLabel();
-    return;
-  }
-
-  syncDanceVideoClock(true);
-  if (shouldPlay) {
-    els.danceVideo.play().catch(() => {
-      setDanceVideoActive(false);
-    });
-  } else {
-    els.danceVideo.pause();
-  }
-  updateMotionLabel();
-}
-
 function triggerBeat({ detected = false } = {}) {
   if (!state.playing || state.characterMode !== "dance") {
     return;
@@ -253,22 +180,6 @@ function triggerBeat({ detected = false } = {}) {
   state.beat = 1;
   state.beatCount += 1;
   state.lastBeatAt = performance.now();
-
-  if (!state.danceVideoActive) {
-    if (state.beatCount % 8 === 0) {
-      setFrogPose("crossed");
-    } else {
-      setFrogPose("wave", state.beatCount % 2 === 0 ? "right" : "left");
-    }
-
-    clearPoseTimer();
-    const settleDelay = Math.max(150, (60000 / state.bpm) * 0.62);
-    state.poseTimer = window.setTimeout(() => {
-      if (state.playing && state.characterMode === "dance") {
-        setFrogPose("idle");
-      }
-    }, settleDelay);
-  }
 
   els.ripple.classList.remove("is-active");
   void els.ripple.offsetWidth;
@@ -385,7 +296,7 @@ function bindAudioEvents(audio) {
     state.playing = true;
     state.lastPhase = (audio.currentTime * state.bpm) / 60 % 1;
     if (state.characterMode === "dance") {
-      setDanceVideoActive(true, true);
+      setFrogPose("crossed");
     }
     updatePlayingUI();
     announce("开始播放，奶蛙正在跟随节拍。");
@@ -396,15 +307,18 @@ function bindAudioEvents(audio) {
     state.beat = 0;
     state.energy = 0;
     clearPoseTimer();
-    els.danceVideo.pause();
-    syncDanceVideoClock(true);
+    if (state.characterMode === "dance") {
+      setFrogPose("crossed");
+    }
     updatePlayingUI();
     announce("音乐已暂停。");
   });
 
   audio.addEventListener("ended", () => {
     state.playing = false;
-    els.danceVideo.pause();
+    if (state.characterMode === "dance") {
+      setFrogPose("crossed");
+    }
     updatePlayingUI();
     announce("音乐播放结束。");
   });
@@ -421,9 +335,6 @@ function bindAudioEvents(audio) {
 
 function replaceAudioSource(src, title) {
   clearPoseTimer();
-  setDanceVideoActive(false);
-  els.danceVideo.currentTime = 0;
-  els.danceVideo.playbackRate = 1;
   const previousAudio = state.audio;
   if (previousAudio) {
     previousAudio.pause();
@@ -466,6 +377,9 @@ function replaceAudioSource(src, title) {
   els.total.textContent = "00:00";
   setRangeProgress(els.seek);
   els.sourceNote.textContent = "已载入，点击播放让奶蛙开始律动。";
+  if (state.characterMode === "dance") {
+    setFrogPose("crossed");
+  }
   updatePlayingUI();
   audio.load();
 }
@@ -564,23 +478,16 @@ function applyMotion(now, phase) {
   let scaleY = 1;
   let lean = state.pointerX * 1.2;
 
-  if (state.danceVideoActive) {
-    // The reference video carries the full arm, hip and stepping animation.
-    // Keep only a tiny music-driven lift so the motion remains faithful.
-    y -= beat * 1.6 * intensity * reduceFactor;
-    scaleX = 1 + beat * 0.004 * intensity;
-    scaleY = 1 - beat * 0.005 * intensity;
-    lean = state.pointerX * 0.45;
-  } else if (state.playing && state.characterMode === "dance") {
+  if (state.playing && state.characterMode === "dance") {
     const sine = Math.sin(phase * Math.PI * 2);
     const slowSine = Math.sin(phase * Math.PI);
     const energyLift = 0.35 + state.energy * 0.65;
 
     if (state.motion === "groove") {
-      x = sine * hip * 13 * intensity * reduceFactor;
-      y -= beat * 12 * intensity + Math.abs(sine) * 3.2;
-      rotation = sine * hip * 4.3 * intensity;
-      lean += sine * hip * 3.4;
+      x = sine * hip * 34 * intensity * reduceFactor;
+      y -= beat * 5 * intensity + Math.abs(sine) * 2.8;
+      rotation = sine * hip * 4.1 * intensity;
+      lean += sine * hip * 6.2;
       scaleX = 1 + beat * 0.022 * intensity;
       scaleY = 1 - beat * 0.03 * intensity;
     } else if (state.motion === "pulse") {
@@ -665,8 +572,6 @@ function animate(now) {
       triggerBeat();
     }
     state.lastPhase = phase;
-    syncDanceVideoClock();
-
     if (state.usingAnalyser && state.analyser && state.analyserData) {
       state.analyser.getByteFrequencyData(state.analyserData);
       let bassTotal = 0;
@@ -719,17 +624,6 @@ function setSelectedButton(containerSelector, clicked) {
 createBars(els.spectrum, 24);
 createBars(els.miniEqualizer, 16);
 bindAudioEvents(state.audio);
-els.danceVideo.addEventListener("canplay", () => {
-  state.danceVideoFailed = false;
-  if (state.playing && state.characterMode === "dance") {
-    setDanceVideoActive(true, true);
-  }
-});
-els.danceVideo.addEventListener("error", () => {
-  state.danceVideoFailed = true;
-  setDanceVideoActive(false);
-  announce("连续舞步无法载入，已切换到静态律动。");
-});
 
 document.querySelectorAll(".mode-button").forEach((button) => {
   button.addEventListener("click", () => {
@@ -738,10 +632,10 @@ document.querySelectorAll(".mode-button").forEach((button) => {
     if (state.characterMode === "idle") {
       clearPoseTimer();
       setFrogPose("idle");
-      setDanceVideoActive(false);
     } else {
-      setDanceVideoActive(true, state.playing);
+      setFrogPose("crossed");
     }
+    updateMotionLabel();
   });
 });
 
@@ -775,7 +669,6 @@ els.seek.addEventListener("input", () => {
   }
   els.elapsed.textContent = formatTime(state.audio.currentTime);
   setRangeProgress(els.seek);
-  syncDanceVideoClock(true);
 });
 
 els.volume.addEventListener("input", () => {
