@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f4f0e6" />
+    <meta
+      name="description"
+      content="奶蛙音乐软体实验室：播放音乐，让奶油黄的奶蛙跟着节拍摇摆。支持本地音乐、节拍律动与点击 Q 弹互动。"
+    />
+    <title>奶蛙音乐软体实验室 · NAIWA SOFT-BODY</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23f8d060'/%3E%3Ccircle cx='23' cy='30' r='8' fill='%2383cc73'/%3E%3Ccircle cx='41' cy='30' r='8' fill='%2383cc73'/%3E%3Ccircle cx='23' cy='30' r='4' fill='%231d211b'/%3E%3Ccircle cx='41' cy='30' r='4' fill='%231d211b'/%3E%3Cpath d='M24 44c5 3 11 3 16 0' fill='none' stroke='%231d211b' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="奶蛙音乐软体实验室首页">
+          <span class="brand-mark" aria-hidden="true">
+            <span></span>
+            <span></span>
+          </span>
+          <span>NAIWA / SOFT-BODY LAB</span>
+        </a>
+        <div class="top-meta">
+          <span class="live-label"><i></i> AUDIO REACTIVE</span>
+          <span>CODE 01 / 2026</span>
+        </div>
+      </header>
+
+      <main class="console">
+        <section class="identity" aria-labelledby="page-title">
+          <p class="eyebrow">INTERACTIVE SOFT OBJECT</p>
+          <h1 id="page-title">
+            <span>奶蛙</span>
+            <span class="title-accent">跳舞机</span>
+          </h1>
+          <p class="lede">
+            一只奶油黄、绿眼圈、没有脖子的软体小家伙。给它一首歌，它就会踩着拍子摇摆。
+          </p>
+
+          <div class="mode-switch" role="group" aria-label="角色状态">
+            <button class="mode-button is-active" type="button" data-state="dance" aria-pressed="true">
+              律动模式
+            </button>
+            <button class="mode-button" type="button" data-state="idle" aria-pressed="false">
+              发呆模式
+            </button>
+          </div>
+
+          <div class="character-notes" aria-label="奶蛙视觉特征">
+            <span><i class="swatch cream"></i>奶油黄</span>
+            <span><i class="swatch green"></i>眼圈绿</span>
+            <span><i class="swatch olive"></i>橄榄手</span>
+          </div>
+
+          <section class="rhythm-card" aria-labelledby="rhythm-title">
+            <div class="card-heading">
+              <div>
+                <span class="micro-label">RHYTHM INPUT // 01</span>
+                <h2 id="rhythm-title">音乐输入</h2>
+              </div>
+              <span class="status-chip" id="source-status"><i></i> READY</span>
+            </div>
+
+            <div class="track-line">
+              <div class="track-disc" aria-hidden="true"><span></span></div>
+              <div class="track-meta">
+                <strong id="track-title">奶蛙圆舞曲</strong>
+                <span>本地音频 · <b id="bpm-readout">120</b> BPM</span>
+              </div>
+            </div>
+
+            <form class="url-loader" id="url-form">
+              <label class="sr-only" for="source-url">音频直链</label>
+              <input
+                id="source-url"
+                name="source-url"
+                type="url"
+                inputmode="url"
+                autocomplete="off"
+                placeholder="粘贴 MP3 / WAV 音频直链"
+              />
+              <button type="submit">载入</button>
+            </form>
+
+            <div class="source-actions">
+              <button class="primary-play" id="play-button" type="button" aria-label="播放音乐">
+                <span class="play-icon" aria-hidden="true"></span>
+                <span id="play-label">播放</span>
+              </button>
+              <label class="file-button" for="audio-file">
+                <span aria-hidden="true">＋</span>
+                上传本地音频
+              </label>
+              <input id="audio-file" class="sr-only" type="file" accept="audio/*" />
+            </div>
+
+            <div class="mini-equalizer" id="mini-equalizer" aria-hidden="true"></div>
+            <p class="source-note" id="source-note">点击播放，给奶蛙一点节拍。</p>
+          </section>
+        </section>
+
+        <section class="stage" aria-label="会随音乐节奏舞动的奶蛙">
+          <span class="stage-axis axis-a">SOFTNESS / 98</span>
+          <span class="stage-axis axis-b">BOUNCE / 96</span>
+          <div class="orbit orbit-outer" aria-hidden="true"></div>
+          <div class="orbit orbit-middle" aria-hidden="true"></div>
+          <div class="orbit orbit-inner" aria-hidden="true"></div>
+          <div class="beat-ripple" id="beat-ripple" aria-hidden="true"></div>
+          <div class="stage-shadow" id="stage-shadow" aria-hidden="true"></div>
+
+          <button
+            class="frog-hit"
+            id="frog-button"
+            type="button"
+            aria-label="点一下奶蛙，触发 Q 弹回弹"
+            aria-describedby="frog-help"
+          >
+            <span class="frog-spring" id="frog-spring">
+              <span class="frog-dance" id="frog-dance">
+                <span class="frog-stack" id="frog-stack" data-pose="idle">
+                  <video
+                    class="dance-video"
+                    id="dance-video"
+                    src="./assets/characters/naiwa-dance-pair-v2.webm"
+                    muted
+                    loop
+                    playsinline
+                    preload="auto"
+                    disablepictureinpicture
+                    aria-hidden="true"
+                  ></video>
+                  <img
+                    class="frog-pose pose-idle is-active"
+                    src="./assets/characters/naiwa-idle.png"
+                    alt=""
+                    draggable="false"
+                  />
+                  <img
+                    class="frog-pose pose-wave"
+                    src="./assets/characters/naiwa-wave.png"
+                    alt=""
+                    draggable="false"
+                  />
+                  <img
+                    class="frog-pose pose-crossed"
+                    src="./assets/characters/naiwa-crossed.png"
+                    alt=""
+                    draggable="false"
+                  />
+                </span>
+              </span>
+            </span>
+            <span class="squish-label">按下压扁 · 松开回弹</span>
+          </button>
+
+          <p class="frog-help" id="frog-help">奶蛙会跟随节拍左右摇摆。点一下它，可以捏出软糖般的回弹。</p>
+          <div class="stage-caption">
+            <span><i></i> RHYTHM-SYNCED</span>
+            <span id="stage-motion-label">一拍一动 · 120 BPM</span>
+          </div>
+        </section>
+
+        <aside class="player-card" aria-labelledby="player-heading">
+          <div class="player-topline">
+            <span>NOW PLAYING // 01</span>
+            <span class="live-label"><i></i> <b id="player-state">STILL</b></span>
+          </div>
+
+          <div class="player-feature">
+            <div class="player-orb" id="player-orb" aria-hidden="true">
+              <div class="orb-rings"></div>
+              <svg viewBox="0 0 160 160" role="img" aria-label="奶蛙双眼标志">
+                <circle cx="80" cy="80" r="70" fill="none" stroke="currentColor" stroke-dasharray="2 8" opacity=".35" />
+                <ellipse cx="58" cy="70" rx="24" ry="21" fill="var(--green)" transform="rotate(-10 58 70)" />
+                <ellipse cx="103" cy="77" rx="24" ry="21" fill="var(--green)" transform="rotate(9 103 77)" />
+                <circle cx="61" cy="72" r="11" fill="var(--ink)" />
+                <circle cx="100" cy="76" r="11" fill="var(--ink)" />
+                <path d="M67 111c8 4 19 4 27-1" fill="none" stroke="var(--olive)" stroke-width="3" stroke-linecap="round" />
+              </svg>
+            </div>
+            <p class="micro-label">REAL-TIME / MUSIC-REACTIVE</p>
+            <h2 id="player-heading">奶蛙圆舞曲</h2>
+            <p class="player-artist">NAIWA SOUND LAB</p>
+          </div>
+
+          <div class="seek-block">
+            <label class="sr-only" for="seek">播放进度</label>
+            <input id="seek" type="range" min="0" max="100" value="0" step="0.1" />
+            <div class="time-row">
+              <span id="elapsed-time">00:00</span>
+              <span id="total-time">01:00</span>
+            </div>
+          </div>
+
+          <div class="transport" aria-label="播放控制">
+            <button id="back-15" class="round-button" type="button" aria-label="后退 15 秒">
+              <span class="skip-number">15</span>
+              <span class="skip-arrow reverse" aria-hidden="true"></span>
+            </button>
+            <button id="center-play" class="main-play-button" type="button" aria-label="播放">
+              <span class="play-icon" aria-hidden="true"></span>
+            </button>
+            <button id="forward-15" class="round-button" type="button" aria-label="前进 15 秒">
+              <span class="skip-number">15</span>
+              <span class="skip-arrow" aria-hidden="true"></span>
+            </button>
+          </div>
+
+          <div class="volume-row">
+            <button id="mute-button" class="icon-button" type="button" aria-label="静音" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor" />
+                <path id="volume-wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+              </svg>
+            </button>
+            <label class="sr-only" for="volume">音量</label>
+            <input id="volume" type="range" min="0" max="100" value="72" />
+            <output id="volume-output" for="volume">72</output>
+          </div>
+
+          <div class="spectrum" id="spectrum" aria-hidden="true"></div>
+
+          <fieldset class="motion-fieldset">
+            <legend><span>动作模式</span><span>MOTION</span></legend>
+            <div class="motion-presets">
+              <button class="motion-button is-active" type="button" data-motion="groove" aria-pressed="true">律动</button>
+              <button class="motion-button" type="button" data-motion="pulse" aria-pressed="false">脉冲</button>
+              <button class="motion-button" type="button" data-motion="wave" aria-pressed="false">波浪</button>
+              <button class="motion-button" type="button" data-motion="heart" aria-pressed="false">心跳</button>
+            </div>
+          </fieldset>
+
+          <details class="motion-tuning">
+            <summary>调节奶蛙的柔软度 <span>＋</span></summary>
+            <div class="control-row">
+              <label for="intensity">强度</label>
+              <input id="intensity" type="range" min="0" max="100" value="70" />
+              <output id="intensity-output" for="intensity">70</output>
+            </div>
+            <div class="control-row">
+              <label for="hip">摆胯</label>
+              <input id="hip" type="range" min="0" max="100" value="74" />
+              <output id="hip-output" for="hip">74</output>
+            </div>
+            <div class="control-row">
+              <label for="sensitivity">灵敏</label>
+              <input id="sensitivity" type="range" min="0" max="100" value="58" />
+              <output id="sensitivity-output" for="sensitivity">58</output>
+            </div>
+            <div class="control-row">
+              <label for="rebound">回弹</label>
+              <input id="rebound" type="range" min="0" max="100" value="64" />
+              <output id="rebound-output" for="rebound">64</output>
+            </div>
+          </details>
+        </aside>
+      </main>
+
+      <footer class="footer">
+        <span>CREAM / GREEN / OLIVE</span>
+        <span>点一下 · 踩一拍 · 软下来</span>
+        <span>NAIWA SOFT-BODY PLAYGROUND</span>
+      </footer>
+    </div>
+
+    <p class="sr-only" id="live-status" aria-live="polite"></p>
+    <audio
+      id="audio"
+      src="./assets/audio/naiwa-waltz.mp3"
+      preload="metadata"
+      crossorigin="anonymous"
+    ></audio>
+
+    <noscript>
+      <p class="noscript">需要启用 JavaScript 才能播放音乐并启动奶蛙律动。</p>
+    </noscript>
+    <script src="./app.js" defer></script>
+  </body>
+</html>

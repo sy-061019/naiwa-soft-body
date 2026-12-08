@@ -1,0 +1,8 @@
+# Intermediate dance renders kept only on the local machine.
+assets/characters/naiwa-dance.webm
+assets/characters/naiwa-dance-v2.webm
+assets/characters/naiwa-dance-pair.webm
+
+# Editor and operating-system files.
+.DS_Store
+Thumbs.db
