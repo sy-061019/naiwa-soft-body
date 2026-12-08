@@ -59,6 +59,7 @@ const state = {
   beat: 0,
   energy: 0,
   lastBass: 0,
+  lastMidEnergy: 0,
   fluxAverage: 0,
   beatCount: 0,
   lastBeatAt: 0,
@@ -71,6 +72,11 @@ const state = {
   volume: 0.72,
   previousVolume: 0.72,
   objectUrl: null,
+  sway: 0,
+  swayTarget: 0,
+  swayDirection: 1,
+  swayReturnAt: 0,
+  analysisFor: null,
 };
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -172,14 +178,23 @@ function setFrogPose(pose, side = "left") {
   els.frogStack.dataset.side = side;
 }
 
-function triggerBeat({ detected = false } = {}) {
+function triggerBeat({ detected = false, strength = 0.7 } = {}) {
   if (!state.playing || state.characterMode !== "dance") {
     return;
   }
 
+  const now = performance.now();
   state.beat = 1;
   state.beatCount += 1;
-  state.lastBeatAt = performance.now();
+  state.lastBeatAt = now;
+
+  // Every detected beat changes the direction of travel. The smoothing in
+  // applyMotion turns this into a continuous left-right sway instead of a
+  // fixed-frequency loop.
+  state.swayDirection *= -1;
+  const amount = 0.58 + Math.max(0, Math.min(0.42, strength));
+  state.swayTarget = state.swayDirection * amount;
+  state.swayReturnAt = now + Math.max(130, (60000 / state.bpm) * 0.38);
 
   els.ripple.classList.remove("is-active");
   void els.ripple.offsetWidth;
@@ -191,20 +206,23 @@ function triggerBeat({ detected = false } = {}) {
 }
 
 function recordDetectedBeat() {
-  const now = performance.now();
-  state.detectedBeats.push(now);
-  state.detectedBeats = state.detectedBeats.filter((time) => now - time < 6500);
+  const time = state.audio.currentTime;
+  const previous = state.detectedBeats[state.detectedBeats.length - 1];
+  if (Number.isFinite(previous) && time - previous < 0.24) {
+    return;
+  }
+  state.detectedBeats.push(time);
+  if (state.detectedBeats.length > 12) {
+    state.detectedBeats.shift();
+  }
   if (state.detectedBeats.length < 5) {
     return;
   }
 
   const intervals = [];
   for (let index = 1; index < state.detectedBeats.length; index += 1) {
-    let interval = state.detectedBeats[index] - state.detectedBeats[index - 1];
-    if (interval > 220 && interval < 1100) {
-      if (interval > 700) {
-        interval /= 2;
-      }
+    const interval = state.detectedBeats[index] - state.detectedBeats[index - 1];
+    if (interval >= 0.28 && interval <= 1.4) {
       intervals.push(interval);
     }
   }
@@ -214,9 +232,14 @@ function recordDetectedBeat() {
 
   intervals.sort((a, b) => a - b);
   const median = intervals[Math.floor(intervals.length / 2)];
-  const estimated = 60000 / median;
-  if (estimated >= 65 && estimated <= 175) {
-    state.bpm = state.bpm * 0.9 + estimated * 0.1;
+  let estimated = 60 / median;
+  if (estimated < 55) {
+    estimated *= 2;
+  } else if (estimated > 190) {
+    estimated /= 2;
+  }
+  if (estimated >= 55 && estimated <= 190) {
+    state.bpm = state.bpm * 0.55 + estimated * 0.45;
     els.bpmReadout.textContent = String(Math.round(state.bpm));
     updateMotionLabel();
   }
@@ -270,6 +293,98 @@ async function ensureAudioGraph() {
   }
 }
 
+async function analyzeRhythm(src) {
+  if (!src || !state.audioContext || state.analysisFor === src) {
+    return;
+  }
+  state.analysisFor = src;
+
+  try {
+    const response = await fetch(src, { cache: "force-cache" });
+    if (!response.ok) {
+      throw new Error("Audio response failed");
+    }
+    const encoded = await response.arrayBuffer();
+    const buffer = await state.audioContext.decodeAudioData(encoded.slice(0));
+    if (state.audio.currentSrc !== src) {
+      return;
+    }
+
+    const sampleRate = buffer.sampleRate;
+    const frameSize = 1024;
+    const hopSize = 512;
+    const frameCount = Math.max(
+      0,
+      Math.floor((Math.min(buffer.duration, 30) * sampleRate - frameSize) / hopSize)
+    );
+    if (frameCount < 80) {
+      return;
+    }
+
+    const envelope = new Float32Array(frameCount);
+    const channels = Math.min(buffer.numberOfChannels, 2);
+    for (let frame = 0; frame < frameCount; frame += 1) {
+      const offset = frame * hopSize;
+      let energy = 0;
+      for (let channel = 0; channel < channels; channel += 1) {
+        const data = buffer.getChannelData(channel);
+        for (let sample = 0; sample < frameSize; sample += 4) {
+          const value = data[offset + sample] || 0;
+          energy += value * value;
+        }
+      }
+      envelope[frame] = Math.sqrt(energy / (channels * (frameSize / 4)));
+    }
+
+    const onset = new Float32Array(frameCount);
+    let running = 0;
+    for (let index = 2; index < frameCount; index += 1) {
+      const rise = Math.max(0, envelope[index] - envelope[index - 2]);
+      running = running * 0.97 + rise * 0.03;
+      onset[index] = Math.max(0, rise - running * 1.12);
+    }
+
+    const frameRate = sampleRate / hopSize;
+    const minimumLag = Math.max(16, Math.round(frameRate * 60 / 190));
+    const maximumLag = Math.min(frameCount - 2, Math.round(frameRate * 60 / 50));
+    let bestLag = minimumLag;
+    let bestScore = 0;
+    for (let lag = minimumLag; lag <= maximumLag; lag += 1) {
+      let score = 0;
+      let energy = 0;
+      for (let index = lag; index < frameCount; index += 1) {
+        score += onset[index] * onset[index - lag];
+        energy += onset[index] * onset[index];
+      }
+      const normalized = score / Math.max(0.000001, energy);
+      if (normalized > bestScore) {
+        bestScore = normalized;
+        bestLag = lag;
+      }
+    }
+
+    if (bestScore < 0.018) {
+      return;
+    }
+
+    let bpm = 60 / (bestLag / frameRate);
+    if (bpm < 58) {
+      bpm *= 2;
+    } else if (bpm > 185) {
+      bpm /= 2;
+    }
+    if (bpm >= 55 && bpm <= 190) {
+      state.bpm = bpm;
+      state.detectedBeats = [];
+      els.bpmReadout.textContent = String(Math.round(bpm));
+      updateMotionLabel();
+      els.sourceNote.textContent = `已识别上传歌曲节拍：约 ${Math.round(bpm)} BPM。`;
+    }
+  } catch {
+    // Cross-origin audio may block decoding. The live analyser remains active.
+  }
+}
+
 async function togglePlayback() {
   if (!state.audio.src) {
     announce("还没有可以播放的音频。");
@@ -282,6 +397,7 @@ async function togglePlayback() {
   }
 
   await ensureAudioGraph();
+  analyzeRhythm(state.audio.currentSrc);
   try {
     await state.audio.play();
   } catch {
@@ -294,6 +410,9 @@ async function togglePlayback() {
 function bindAudioEvents(audio) {
   audio.addEventListener("play", () => {
     state.playing = true;
+    if (audio.currentTime < 0.15) {
+      state.detectedBeats = [];
+    }
     state.lastPhase = (audio.currentTime * state.bpm) / 60 % 1;
     if (state.characterMode === "dance") {
       setFrogPose("crossed");
@@ -354,6 +473,7 @@ function replaceAudioSource(src, title) {
   state.usingAnalyser = false;
   state.playing = false;
   state.detectedBeats = [];
+  state.analysisFor = null;
   state.audioContext = null;
   state.analyser = null;
   state.analyserData = null;
@@ -465,12 +585,18 @@ function burstParticles() {
   }
 }
 
-function applyMotion(now, phase) {
+function applyMotion(now, phase, dt) {
   const slowBreath = Math.sin(now / 1550);
   const beat = state.beat;
   const hip = Number(els.hip.value) / 100;
   const intensity = Number(els.intensity.value) / 100;
   const reduceFactor = reducedMotion.matches ? 0.25 : 1;
+  const swayTarget =
+    state.playing && state.characterMode === "dance" && now <= state.swayReturnAt
+      ? state.swayTarget
+      : 0;
+  state.sway += (swayTarget - state.sway) * (1 - Math.exp(-dt / 82));
+  const sway = state.sway;
   let x = 0;
   let y = slowBreath * 1.8;
   let rotation = slowBreath * 0.3;
@@ -484,20 +610,21 @@ function applyMotion(now, phase) {
     const energyLift = 0.35 + state.energy * 0.65;
 
     if (state.motion === "groove") {
-      x = sine * hip * 34 * intensity * reduceFactor;
-      y -= beat * 5 * intensity + Math.abs(sine) * 2.8;
-      rotation = sine * hip * 4.1 * intensity;
-      lean += sine * hip * 6.2;
+      x = sway * hip * 48 * intensity * reduceFactor;
+      y -= beat * 5 * intensity + Math.abs(sway) * 2.8;
+      rotation = sway * hip * 5 * intensity;
+      lean += sway * hip * 7.5;
       scaleX = 1 + beat * 0.022 * intensity;
       scaleY = 1 - beat * 0.03 * intensity;
     } else if (state.motion === "pulse") {
+      x = sway * hip * 24 * intensity;
       y -= beat * 24 * intensity;
-      rotation = sine * 0.8;
+      rotation = sway * 1.4;
       scaleX = 1 + beat * 0.055 * intensity;
       scaleY = 1 - beat * 0.07 * intensity;
       lean = state.pointerX * 0.8;
     } else if (state.motion === "wave") {
-      x = slowSine * 11 * hip * intensity * reduceFactor;
+      x = (sway * 0.72 + slowSine * 0.28) * 34 * hip * intensity * reduceFactor;
       y -= Math.abs(slowSine) * 15 * intensity + beat * 4;
       rotation = slowSine * 4.5 * hip * intensity;
       lean = slowSine * 5.3 * intensity;
@@ -505,6 +632,7 @@ function applyMotion(now, phase) {
       scaleY = 1 - Math.abs(slowSine) * 0.018;
     } else if (state.motion === "heart") {
       const heartCurve = Math.pow(1 - beat, 3);
+      x = sway * hip * 30 * intensity;
       y -= heartCurve * 20 * intensity;
       scaleX = 1 + heartCurve * 0.048 * intensity;
       scaleY = 1 - heartCurve * 0.055 * intensity;
@@ -568,30 +696,43 @@ function animate(now) {
 
   if (state.playing && state.audio && Number.isFinite(state.audio.currentTime)) {
     const phase = ((state.audio.currentTime * state.bpm) / 60) % 1;
-    if (phase < state.lastPhase - 0.52 && now - state.lastBeatAt > 250) {
+    const fallbackGap = Math.max(430, (60000 / state.bpm) * 0.82);
+    if (
+      phase < state.lastPhase - 0.52 &&
+      now - state.lastBeatAt > fallbackGap
+    ) {
       triggerBeat();
     }
     state.lastPhase = phase;
     if (state.usingAnalyser && state.analyser && state.analyserData) {
       state.analyser.getByteFrequencyData(state.analyserData);
-      let bassTotal = 0;
+      let lowTotal = 0;
+      let midTotal = 0;
       for (let index = 1; index < 9; index += 1) {
-        bassTotal += state.analyserData[index];
+        lowTotal += state.analyserData[index];
       }
-      const bass = bassTotal / 8 / 255;
-      const flux = Math.max(0, bass - state.lastBass);
-      state.fluxAverage = state.fluxAverage * 0.94 + flux * 0.06;
+      for (let index = 9; index < 32; index += 1) {
+        midTotal += state.analyserData[index];
+      }
+      const low = lowTotal / 8 / 255;
+      const mid = midTotal / 23 / 255;
+      const lowFlux = Math.max(0, low - state.lastBass);
+      const midFlux = Math.max(0, mid - state.lastMidEnergy);
+      const onset = lowFlux * 0.72 + midFlux * 0.28;
+      state.fluxAverage = state.fluxAverage * 0.93 + onset * 0.07;
       const sensitivity = Number(els.sensitivity.value) / 100;
-      const threshold = 0.035 + (1 - sensitivity) * 0.075 + state.fluxAverage * 1.6;
+      const threshold = 0.008 + (1 - sensitivity) * 0.026 + state.fluxAverage * 1.45;
+      const minimumGap = Math.max(0.27, (60 / state.bpm) * 0.58);
       if (
-        flux > threshold &&
-        bass > 0.16 &&
-        now - state.lastBeatAt > Math.max(300, (60000 / state.bpm) * 0.68)
+        onset > threshold &&
+        (low > 0.1 || mid > 0.12) &&
+        state.audio.currentTime - (state.detectedBeats[state.detectedBeats.length - 1] ?? -10) > minimumGap
       ) {
-        triggerBeat({ detected: true });
+        triggerBeat({ detected: true, strength: Math.min(1, low * 1.8 + onset * 5) });
       }
-      state.lastBass = bass;
-      state.energy += (Math.min(1, bass * 1.85) - state.energy) * 0.14;
+      state.lastBass = low;
+      state.lastMidEnergy = mid;
+      state.energy += (Math.min(1, low * 1.55 + mid * 0.42) - state.energy) * 0.14;
     } else {
       const synthetic = 0.16 + Math.abs(Math.sin(phase * Math.PI)) * 0.34;
       state.energy += (synthetic - state.energy) * 0.08;
@@ -599,6 +740,8 @@ function animate(now) {
   } else {
     state.energy += (0 - state.energy) * 0.08;
     state.lastBass = 0;
+    state.lastMidEnergy = 0;
+    state.swayTarget = 0;
   }
 
   state.beat = Math.max(0, state.beat - dt / 250);
@@ -608,7 +751,7 @@ function animate(now) {
 
   document.documentElement.style.setProperty("--beat", state.beat.toFixed(4));
   document.documentElement.style.setProperty("--energy", state.energy.toFixed(4));
-  applyMotion(now, phase);
+  applyMotion(now, phase, dt);
   updateVisualizers(now, phase);
   window.requestAnimationFrame(animate);
 }
@@ -653,12 +796,14 @@ els.playerOrb.addEventListener("click", togglePlayback);
 
 els.back15.addEventListener("click", () => {
   state.audio.currentTime = Math.max(0, state.audio.currentTime - 15);
+  state.detectedBeats = [];
   updateProgress();
 });
 
 els.forward15.addEventListener("click", () => {
   const duration = Number.isFinite(state.audio.duration) ? state.audio.duration : state.audio.currentTime + 15;
   state.audio.currentTime = Math.min(duration, state.audio.currentTime + 15);
+  state.detectedBeats = [];
   updateProgress();
 });
 
@@ -667,6 +812,7 @@ els.seek.addEventListener("input", () => {
   if (duration) {
     state.audio.currentTime = (Number(els.seek.value) / Number(els.seek.max)) * duration;
   }
+  state.detectedBeats = [];
   els.elapsed.textContent = formatTime(state.audio.currentTime);
   setRangeProgress(els.seek);
 });

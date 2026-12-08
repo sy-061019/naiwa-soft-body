@@ -2,6 +2,7 @@
 assets/characters/naiwa-dance.webm
 assets/characters/naiwa-dance-v2.webm
 assets/characters/naiwa-dance-pair.webm
+.build/
 
 # Editor and operating-system files.
 .DS_Store
