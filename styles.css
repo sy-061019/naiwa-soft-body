@@ -690,6 +690,7 @@ body.is-playing .play-icon {
 
 .frog-hit {
   position: relative;
+  z-index: 2;
   display: flex;
   width: min(100%, 600px);
   height: clamp(480px, 58vh, 630px);
@@ -854,6 +855,87 @@ body.is-playing .play-icon {
   height: 5px;
   background: var(--green);
   box-shadow: none;
+}
+
+.ambient-frogs {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ambient-frog {
+  --drift: 9px;
+  --tilt: 5deg;
+  position: absolute;
+  width: clamp(40px, 5.3vw, 74px);
+  height: auto;
+  opacity: 0.1;
+  filter: saturate(0.82) drop-shadow(0 8px 10px rgba(83, 68, 17, 0.08));
+  object-fit: contain;
+  transform-origin: 50% 75%;
+  will-change: transform, opacity;
+  animation: ambient-drift 8s ease-in-out infinite;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.ambient-frog-a {
+  top: 12%;
+  left: 8%;
+  --drift: 10px;
+  --tilt: -6deg;
+  animation-duration: 8.4s;
+  animation-delay: -1.8s;
+}
+
+.ambient-frog-b {
+  top: 20%;
+  right: 7%;
+  width: clamp(42px, 5.8vw, 80px);
+  --drift: -8px;
+  --tilt: 7deg;
+  animation-duration: 9.7s;
+  animation-delay: -5.2s;
+}
+
+.ambient-frog-c {
+  bottom: 22%;
+  left: 4%;
+  width: clamp(38px, 4.8vw, 66px);
+  --drift: 7px;
+  --tilt: 5deg;
+  animation-duration: 7.6s;
+  animation-delay: -3.5s;
+}
+
+.ambient-frog-d {
+  right: 3%;
+  bottom: 13%;
+  width: clamp(44px, 6vw, 82px);
+  --drift: -11px;
+  --tilt: -5deg;
+  animation-duration: 10.4s;
+  animation-delay: -7.1s;
+}
+
+@keyframes ambient-drift {
+  0%,
+  100% {
+    opacity: 0.04;
+    transform: translate3d(0, 7px, 0) rotate(calc(var(--tilt) * -1)) scale(0.96);
+  }
+  24% {
+    opacity: 0.16;
+  }
+  52% {
+    opacity: 0.3;
+    transform: translate3d(var(--drift), -16px, 0) rotate(var(--tilt)) scale(1.04);
+  }
+  78% {
+    opacity: 0.1;
+  }
 }
 
 .pop-particle {
@@ -1705,5 +1787,10 @@ input[type="range"]::-moz-range-thumb {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .ambient-frog {
+    opacity: 0.14 !important;
+    transform: none !important;
   }
 }
