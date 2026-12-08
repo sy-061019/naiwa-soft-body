@@ -64,6 +64,7 @@ const state = {
   beatCount: 0,
   lastBeatAt: 0,
   lastPhase: 0,
+  lastVideoSyncAt: 0,
   poseTimer: null,
   detectedBeats: [],
   pointerX: 0,
@@ -73,6 +74,7 @@ const state = {
   previousVolume: 0.72,
   objectUrl: null,
   danceVideoActive: false,
+  danceVideoEnabled: false,
   danceVideoFailed: false,
 };
 
@@ -186,9 +188,14 @@ function danceVideoRate() {
 
 function syncDanceVideoClock(force = false) {
   const video = els.danceVideo;
-  if (!state.danceVideoActive || state.danceVideoFailed || video.readyState < 1) {
+  if (!state.danceVideoActive || state.danceVideoFailed || video.readyState < 2) {
     return;
   }
+  const now = performance.now();
+  if (!force && now - state.lastVideoSyncAt < 1200) {
+    return;
+  }
+  state.lastVideoSyncAt = now;
   const duration = Number.isFinite(video.duration) ? video.duration : 10;
   if (!duration) {
     return;
@@ -197,7 +204,7 @@ function syncDanceVideoClock(force = false) {
   const target = ((state.audio.currentTime || 0) * video.playbackRate) % duration;
   const rawDifference = Math.abs(video.currentTime - target);
   const difference = Math.min(rawDifference, Math.abs(duration - rawDifference));
-  if (force || difference > 0.22) {
+  if ((force && difference > 0.22) || (!video.paused && difference > 1.1)) {
     try {
       video.currentTime = target;
     } catch {
@@ -207,12 +214,21 @@ function syncDanceVideoClock(force = false) {
 }
 
 function setDanceVideoActive(active, shouldPlay = false) {
-  const enabled = active && !state.danceVideoFailed && state.characterMode === "dance";
-  state.danceVideoActive = enabled;
-  els.frogStack.classList.toggle("is-video-active", enabled);
+  const requested = active && !state.danceVideoFailed && state.characterMode === "dance";
+  state.danceVideoEnabled = requested;
+  const ready = requested && els.danceVideo.readyState >= 2;
+  state.danceVideoActive = ready;
+  els.frogStack.classList.toggle("is-video-active", ready);
 
-  if (!enabled) {
+  if (!requested) {
     els.danceVideo.pause();
+    setFrogPose("idle");
+    updateMotionLabel();
+    return;
+  }
+
+  if (!ready) {
+    // Keep the static character visible while the MP4 buffers.
     setFrogPose("idle");
     updateMotionLabel();
     return;
@@ -221,7 +237,7 @@ function setDanceVideoActive(active, shouldPlay = false) {
   syncDanceVideoClock(true);
   if (shouldPlay) {
     els.danceVideo.play().catch(() => {
-      // The video remains on its current frame if the browser declines playback.
+      setDanceVideoActive(false);
     });
   } else {
     els.danceVideo.pause();
@@ -703,7 +719,7 @@ function setSelectedButton(containerSelector, clicked) {
 createBars(els.spectrum, 24);
 createBars(els.miniEqualizer, 16);
 bindAudioEvents(state.audio);
-els.danceVideo.addEventListener("loadedmetadata", () => {
+els.danceVideo.addEventListener("canplay", () => {
   state.danceVideoFailed = false;
   if (state.playing && state.characterMode === "dance") {
     setDanceVideoActive(true, true);
